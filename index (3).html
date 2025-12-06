@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>MVP - Optimización 1 camión (Cortadera)</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root{ --bg:#071026; --card:#0b1726; --accent:#f59e0b; --muted:#9aa9bf; --text:#e6eef8;}
+    body{margin:0;font-family:Arial,Helvetica,sans-serif;background:var(--bg);color:var(--text);padding:18px;}
+    header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    h1{margin:0;font-size:20px}
+    .layout{display:grid;grid-template-columns:380px 1fr;gap:18px;margin-top:16px}
+    .card{background:var(--card);padding:14px;border-radius:10px;box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+    label{display:block;margin-top:8px;color:var(--muted);font-size:13px}
+    input[type=number], input[type=text], select{width:100%;padding:8px;border-radius:6px;border:1px solid rgba(255,255,255,0.03);background:transparent;color:var(--text)}
+    .small{font-size:13px;color:var(--muted)}
+    button{background:var(--accent);border:none;padding:10px 12px;border-radius:8px;color:#07111b;font-weight:700;cursor:pointer}
+    #mapa{height:320px;display:flex;align-items:center;justify-content:center;background:#071224;border-radius:8px;border:1px dashed rgba(255,255,255,0.03);overflow:hidden}
+    #mapa img{max-width:100%;max-height:100%;object-fit:contain}
+    table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
+    th,td{padding:8px;border-bottom:1px solid rgba(255,255,255,0.03);text-align:left}
+    .muted{color:var(--muted)}
+    .row{display:flex;gap:8px}
+    footer{margin-top:14px;color:var(--muted);font-size:13px}
+    @media(max-width:900px){ .layout{grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Optimización - 1 camión (MVP)</h1>
+    <div class="small">Carga una imagen aérea y registra ciclos para analizar eficiencia.</div>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center">
+    <button id="exportCsvBtn" class="small">Exportar CSV</button>
+    <button id="clearBtn" style="background:#ef4444;color:#fff">Limpiar datos</button>
+  </div>
+</header>
+
+<div class="layout">
+  <!-- Left panel: inputs -->
+  <div class="card">
+    <h3>Datos del camión y ciclo</h3>
+
+    <label>Identificador (camión): <input id="truckId" type="text" placeholder="Ej: T-01"></label>
+    <label>Toneladas cargadas por viaje (t): <input id="payload" type="number" step="0.1" value="20"></label>
+
+    <label class="small">Tiempos del ciclo (minutos)</label>
+    <div class="row">
+      <div style="flex:1">
+        <label>Carguío (min): <input id="t_carguio" type="number" step="0.1" value="8"></label>
+      </div>
+      <div style="flex:1">
+        <label>Viaje con carga (min): <input id="t_viaje_c" type="number" step="0.1" value="30"></label>
+      </div>
+    </div>
+
+    <div class="row">
+      <div style="flex:1">
+        <label>Descarga (min): <input id="t_descarga" type="number" step="0.1" value="5"></label>
+      </div>
+      <div style="flex:1">
+        <label>Retorno vacío (min): <input id="t_retorno" type="number" step="0.1" value="28"></label>
+      </div>
+    </div>
+
+    <label>Tiempo medio de espera / demoras por ciclo (min): <input id="t_espera" type="number" step="0.1" value="5"></label>
+
+    <label class="small">Parámetros de turno</label>
+    <div class="row">
+      <div style="flex:1">
+        <label>Horas del turno: <input id="turno_horas" type="number" step="0.5" value="8"></label>
+      </div>
+      <div style="flex:1">
+        <label>Camiones disponibles: <input id="camiones" type="number" step="1" value="1"></label>
+      </div>
+    </div>
+
+    <div style="margin-top:10px" class="row">
+      <button id="calcBtn">Calcular</button>
+      <button id="addBtn" style="background:#0ea5a4">Guardar entrada</button>
+    </div>
+
+    <div style="margin-top:12px">
+      <h4>Resultados</h4>
+      <div id="resultArea" class="small muted">Aún no calculado.</div>
+    </div>
+
+    <hr style="margin:12px 0;border:none;border-top:1px solid rgba(255,255,255,0.03)">
+
+    <h4>Simulador y recomendaciones</h4>
+    <label>Meta de toneladas por hora (t/h): <input id="target_tph" type="number" step="0.1" value="10"></label>
+    <div style="margin-top:8px" class="row">
+      <button id="simulateBtn">Simular escenario</button>
+      <button id="improveBtn" style="background:#60a5fa">Sugerir mejoras</button>
+    </div>
+
+    <div id="advice" style="margin-top:10px" class="small muted">Aquí aparecerán las recomendaciones.</div>
+  </div>
+
+  <!-- Right panel: mapa, tabla, chart -->
+  <div>
+    <div class="card" id="mapa">
+      <div id="mapContainer" style="width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;">
+        <div style="text-align:center">
+          <div style="font-size:28px">🗺️</div>
+          <div class="muted">Arrastra/selecciona la imagen de Google Earth abajo</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h3 style="margin:0">Entradas registradas</h3>
+        <div class="muted">Guardadas localmente</div>
+      </div>
+
+      <div style="margin-top:8px">
+        <input id="imageInput" type="file" accept="image/*" />
+      </div>
+
+      <div style="max-height:180px;overflow:auto;margin-top:8px">
+        <table id="dataTable">
+          <thead><tr><th>Camión</th><th>Total (min)</th><th>Viajes/h</th><th>t/h</th><th>Fecha</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div style="margin-top:12px">
+        <canvas id="chart" height="80"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<footer class="muted">Consejo: para la entrega, incluye 3 ciclos reales y la simulación de mejora.</footer>
+
+<script>
+/* ====== Lógica JS ====== */
+const imageInput = document.getElementById('imageInput');
+const mapContainer = document.getElementById('mapContainer');
+const dataTableBody = document.querySelector('#dataTable tbody');
+
+let entries = JSON.parse(localStorage.getItem('mvp_entries') || '[]');
+
+function renderTable(){
+  dataTableBody.innerHTML = '';
+  entries.slice().reverse().forEach(e=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = <td>${e.truck}</td><td>${e.total.toFixed(2)}</td><td>${e.tripsPerHour.toFixed(2)}</td><td>${e.tonPerHour.toFixed(2)}</td><td>${new Date(e.ts).toLocaleString()}</td>;
+    dataTableBody.appendChild(tr);
+  });
+  updateChart();
+}
+
+imageInput.addEventListener('change', (ev)=>{
+  const file = ev.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    mapContainer.innerHTML = '';
+    const img = document.createElement('img');
+    img.src = e.target.result;
+    img.style.maxWidth = '100%';
+    img.style.maxHeight = '100%';
+    mapContainer.appendChild(img);
+    try { localStorage.setItem('mvp_image', e.target.result); } catch(err){ console.warn('Imagen muy grande para localStorage'); }
+  };
+  reader.readAsDataURL(file);
+});
+const savedImage = localStorage.getItem('mvp_image');
+if(savedImage){ mapContainer.innerHTML=''; const img=document.createElement('img'); img.src=savedImage; img.style.maxWidth='100%'; img.style.maxHeight='100%'; mapContainer.appendChild(img); }
+
+/* util */
+function calcTotals(a,b,c,d,espera){
+  a=Number(a)||0; b=Number(b)||0; c=Number(c)||0; d=Number(d)||0; espera=Number(espera)||0;
+  const total = a+b+c+d+espera;
+  const tripsPerHour = total>0 ? 60/total : 0;
+  return { total, tripsPerHour };
+}
+
+/* botones */
+document.getElementById('calcBtn').addEventListener('click', ()=>{
+  const payload = Number(document.getElementById('payload').value)||0;
+  const a=document.getElementById('t_carguio').value;
+  const b=document.getElementById('t_viaje_c').value;
+  const c=document.getElementById('t_descarga').value;
+  const d=document.getElementById('t_retorno').value;
+  const e=document.getElementById('t_espera').value;
+  const turno = Number(document.getElementById('turno_horas').value)||8;
+  const camiones = Number(document.getElementById('camiones').value)||1;
+
+  const res = calcTotals(a,b,c,d,e);
+  const tph_per_truck = res.tripsPerHour * payload;
+  const total_tph = tph_per_truck * camiones;
+
+  // utilización del camión: tiempo productivo (carguío+viaje con carga+descarga+viaje vacío) vs. tiempo total
+  const productive = Number(a)+Number(b)+Number(c)+Number(d);
+  const utilization = res.total>0 ? (productive/res.total)*100 : 0;
+
+  const shift_minutes = turno*60;
+  const possible_trips_shift = (shift_minutes / res.total) * camiones;
+
+  document.getElementById('resultArea').innerHTML =
+    `<div><b>Tiempo total por ciclo:</b> ${res.total.toFixed(2)} min</div>
+     <div><b>Viajes / hr (por camión):</b> ${res.tripsPerHour.toFixed(3)}</div>
+     <div><b>t / viaje:</b> ${payload.toFixed(2)} t — <b>t / hr (total):</b> ${total_tph.toFixed(3)} t/h</div>
+     <div><b>Utilización del camión (sin esperas):</b> ${utilization.toFixed(1)}%</div>
+     <div><b>Viajes posibles por turno (camión(s)):</b> ${possible_trips_shift.toFixed(1)}</div>`;
+
+});
+
+document.getElementById('addBtn').addEventListener('click', ()=>{
+  const truck = document.getElementById('truckId').value.trim()||'T-01';
+  const payload = Number(document.getElementById('payload').value)||0;
+  const a=document.getElementById('t_carguio').value;
+  const b=document.getElementById('t_viaje_c').value;
+  const c=document.getElementById('t_descarga').value;
+  const d=document.getElementById('t_retorno').value;
+  const e=document.getElementById('t_espera').value;
+  const res = calcTotals(a,b,c,d,e);
+  const tph_per_truck = res.tripsPerHour * payload;
+
+  const entry = { truck, total:res.total, tripsPerHour:res.tripsPerHour, tonPerHour:tph_per_truck, ts:Date.now() };
+  entries.push(entry);
+  localStorage.setItem('mvp_entries', JSON.stringify(entries));
+  renderTable();
+  showToast('Entrada guardada ✅');
+});
+
+document.getElementById('clearBtn').addEventListener('click', ()=>{
+  if(!confirm('¿Eliminar todos los datos guardados?')) return;
+  entries=[]; localStorage.removeItem('mvp_entries'); renderTable(); showToast('Datos eliminados');
+});
+
+document.getElementById('exportCsvBtn').addEventListener('click', ()=>{
+  if(entries.length===0){ alert('No hay datos para exportar'); return; }
+  const header = ['truck','total_min','trips_per_hr','t_per_hr','timestamp'];
+  const rows = entries.map(e=> [e.truck,e.total,e.tripsPerHour,e.tonPerHour,new Date(e.ts).toISOString()]);
+  const csv = [header,...rows].map(r=> r.join(',')).join('\n');
+  const blob = new Blob([csv],{type:'text/csv'}); const url=URL.createObjectURL(blob);
+  const a=document.createElement('a'); a.href=url; a.download='ciclos_mvp.csv'; document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+});
+
+/* Chart */
+let chart;
+function updateChart(){
+  const last = entries.slice(-8);
+  const labels = last.map(e=> e.truck + ' • ' + new Date(e.ts).toLocaleTimeString());
+  const data = last.map(e=> e.total.toFixed(2));
+  const ctx = document.getElementById('chart').getContext('2d');
+  if(chart) chart.destroy();
+  chart = new Chart(ctx, {
+    type:'bar',
+    data:{ labels, datasets:[{ label:'Tiempo total (min)', data }]},
+    options:{ responsive:true, plugins:{legend:{display:false}}, scales:{ y:{ beginAtZero:true}}}
+  });
+}
+
+/* Simulador y recomendaciones */
+document.getElementById('simulateBtn').addEventListener('click', ()=>{
+  const target = Number(document.getElementById('target_tph').value)||0;
+  const payload = Number(document.getElementById('payload').value)||0;
+  const a=Number(document.getElementById('t_carguio').value)||0;
+  const b=Number(document.getElementById('t_viaje_c').value)||0;
+  const c=Number(document.getElementById('t_descarga').value)||0;
+  const d=Number(document.getElementById('t_retorno').value)||0;
+  const e=Number(document.getElementById('t_espera').value)||0;
+  const camiones = Number(document.getElementById('camiones').value)||1;
+
+  const res = calcTotals(a,b,c,d,e);
+  const tph_per_truck = res.tripsPerHour * payload;
+  const current_total_tph = tph_per_truck * camiones;
+
+  let advice = '';
+
+  if(target <= current_total_tph){
+    advice += <div>✅ Con la configuración actual (camiones: ${camiones}) alcanzas la meta de <b>${target.toFixed(2)} t/h</b>. Produces ~<b>${current_total_tph.toFixed(2)} t/h</b>.</div>;
+  } else {
+    // calcular cuantos camiones hacen falta (redondeo hacia arriba)
+    const need = Math.ceil(target / (tph_per_truck || 0.0001));
+    advice += <div>⚠ Para alcanzar <b>${target.toFixed(2)} t/h</b> necesitas ~ <b>${need}</b> camión(es) (estimado).</div>;
+    advice += <div>Con 1 camión produces ~<b>${current_total_tph.toFixed(2)} t/h</b>. Mejora posible reduciendo demoras.</div>;
+  }
+  document.getElementById('advice').innerHTML = advice;
+});
+
+/* Mejoras rápidas */
+document.getElementById('improveBtn').addEventListener('click', ()=>{
+  // sugerir reducción de esperas
+  const payload = Number(document.getElementById('payload').value)||0;
+  const a=Number(document.getElementById('t_carguio').value)||0;
+  const b=Number(document.getElementById('t_viaje_c').value)||0;
+  const c=Number(document.getElementById('t_descarga').value)||0;
+  const d=Number(document.getElementById('t_retorno').value)||0;
+  const e=Number(document.getElementById('t_espera').value)||0;
+  const camiones = Number(document.getElementById('camiones').value)||1;
+
+  const base = calcTotals(a,b,c,d,e);
+  const base_tph = base.tripsPerHour * payload * camiones;
+
+  // simular 20% menos de espera
+  const e2 = Math.max(0, e*0.8);
+  const sim = calcTotals(a,b,c,d,e2);
+  const sim_tph = sim.tripsPerHour * payload * camiones;
+
+  let out = <div>Escenario: reducir tiempos de espera un 20%</div>;
+  out += <div>Producción actual: <b>${base_tph.toFixed(2)} t/h</b></div>;
+  out += <div>Producción con -20% esperas: <b>${sim_tph.toFixed(2)} t/h</b></div>;
+  out += <div class="muted">Sugerencias prácticas: coordinar tiempos de carguío, minimizar filas en chancado/descarga, usar plan de turnos, revisar mantenimientos programados.</div>;
+  document.getElementById('advice').innerHTML = out;
+});
+
+/* small toast */
+function showToast(text){
+  const t = document.createElement('div');
+  t.textContent = text;
+  Object.assign(t.style,{position:'fixed',right:'18px',bottom:'18px',background:'#07202b',padding:'10px 14px',borderRadius:'8px',border:'1px solid rgba(255,255,255,0.04)'});
+  document.body.appendChild(t);
+  setTimeout(()=>{ t.style.opacity='0'; setTimeout(()=>t.remove(),400); },2000);
+}
+
+/* init */
+renderTable();
+
+</script>
+</body>
+</html>
